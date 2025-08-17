@@ -9,9 +9,9 @@
 //! include/foo.h:
 //! include/bar.h: f\ iz.h
 //! ";
-//! 
+//!
 //! let targets = depfile::parse(input).unwrap();
-//! 
+//!
 //! // this is a bit ugly because of Cow<'_, str>
 //! // the Depfile struct only clones if unescaping is needed
 //! assert_eq!(
@@ -21,7 +21,7 @@
 //!         .collect::<Vec<_>>(),
 //!     vec!["x.cpp", "include/foo.h", "include/bar.h"]
 //! );
-//! 
+//!
 //! // iterator gives (&str, &[Cow<str>])
 //! let mut iter = targets.iter();
 
@@ -41,9 +41,9 @@
 //! assert_eq!(target, "include/bar.h");
 //! // escaped strings are cloned when unescaping
 //! assert_eq!(deps, &[Cow::<'static, str>::Owned("f iz.h".to_string())]);
-//! 
+//!
 //! assert_eq!(iter.next(), None);
-//! 
+//!
 //! // recursive (DFS)
 //! let targets = depfile::parse(input).unwrap();
 //! let mut all_deps = targets.recurse_deps("x.cpp.o");
@@ -114,9 +114,7 @@ impl Depfile<'_> {
 
     /// Sort the targets to enable binary search
     pub fn sort(&mut self) {
-        self.rules.sort_unstable_by(|a, b| {
-            a.0.cmp(&b.0)
-        })
+        self.rules.sort_unstable_by(|a, b| a.0.cmp(&b.0))
     }
 
     /// Binary search for a target and return its dependencies.
@@ -125,7 +123,10 @@ impl Depfile<'_> {
     /// The target symbol is compared literally, i.e. the same paths with different separators
     /// are considered different.
     pub fn binary_search(&self, target: &str) -> Option<&[Cow<'_, str>]> {
-        let i = self.rules.binary_search_by(|(t, _)| t.as_ref().cmp(target)).ok()?;
+        let i = self
+            .rules
+            .binary_search_by(|(t, _)| t.as_ref().cmp(target))
+            .ok()?;
         Some(self.rules[i].1.as_slice())
     }
 
@@ -151,22 +152,18 @@ impl Depfile<'_> {
     /// Each dependency will only be returned once
     pub fn recurse_deps(&self, target: &str) -> DepfileRecurDeps<'_> {
         match self.find(target) {
-            None => {
-                DepfileRecurDeps { 
-                    seen: Default::default(),
-                    rules: &self, 
-                    stack: Default::default(),
-                    next_target: None
-                }
-            }
-            Some(deps) => {
-                DepfileRecurDeps { 
-                    seen: Default::default(),
-                    rules: &self, 
-                    stack: vec![deps.iter()],
-                    next_target: None
-                }
-            }
+            None => DepfileRecurDeps {
+                seen: Default::default(),
+                rules: self,
+                stack: Default::default(),
+                next_target: None,
+            },
+            Some(deps) => DepfileRecurDeps {
+                seen: Default::default(),
+                rules: self,
+                stack: vec![deps.iter()],
+                next_target: None,
+            },
         }
     }
 }
@@ -201,7 +198,7 @@ impl<'a> Iterator for DepfileRecurDeps<'a> {
             }
         }
         while let Some(iter) = self.stack.last_mut() {
-            while let Some(target) = iter.next() {
+            for target in iter.by_ref() {
                 let target_str = target.as_ref();
                 if self.seen.insert(target_str) {
                     self.next_target = Some(target_str);
@@ -231,8 +228,10 @@ pub fn escape(input: &str) -> Cow<'_, str> {
             ' ' => handle_escape!(i, "\\ "),
             '\\' => handle_escape!(i, "\\\\"),
             ':' => handle_escape!(i, "\\:"),
-            _ => if !s.is_empty() {
-                s.push(c)
+            _ => {
+                if !s.is_empty() {
+                    s.push(c)
+                }
             }
         }
     }
@@ -241,7 +240,6 @@ pub fn escape(input: &str) -> Cow<'_, str> {
     }
     s.into()
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -255,23 +253,59 @@ mod tests {
         assert_eq!(escape(":"), Cow::<'static, str>::Owned("\\:".to_string()));
         assert_eq!(escape("/"), Cow::Borrowed("/"));
         assert_eq!(escape("\\"), Cow::<'static, str>::Owned("\\\\".to_string()));
-        assert_eq!(escape("a bc"), Cow::<'static, str>::Owned("a\\ bc".to_string()));
-        assert_eq!(escape("a:bc"), Cow::<'static, str>::Owned("a\\:bc".to_string()));
+        assert_eq!(
+            escape("a bc"),
+            Cow::<'static, str>::Owned("a\\ bc".to_string())
+        );
+        assert_eq!(
+            escape("a:bc"),
+            Cow::<'static, str>::Owned("a\\:bc".to_string())
+        );
         assert_eq!(escape("a/bc"), Cow::Borrowed("a/bc"));
-        assert_eq!(escape("a\\bc"), Cow::<'static, str>::Owned("a\\\\bc".to_string()));
+        assert_eq!(
+            escape("a\\bc"),
+            Cow::<'static, str>::Owned("a\\\\bc".to_string())
+        );
         assert_eq!(escape("x "), Cow::<'static, str>::Owned("x\\ ".to_string()));
         assert_eq!(escape("x:"), Cow::<'static, str>::Owned("x\\:".to_string()));
         assert_eq!(escape("x/"), Cow::Borrowed("x/"));
-        assert_eq!(escape("x\\"), Cow::<'static, str>::Owned("x\\\\".to_string()));
-        assert_eq!(escape("x  "), Cow::<'static, str>::Owned("x\\ \\ ".to_string()));
-        assert_eq!(escape("x :"), Cow::<'static, str>::Owned("x\\ \\:".to_string()));
-        assert_eq!(escape("x /"), Cow::<'static, str>::Owned("x\\ /".to_string()));
-        assert_eq!(escape("x \\"), Cow::<'static, str>::Owned("x\\ \\\\".to_string()));
-        assert_eq!(escape("x::"), Cow::<'static, str>::Owned("x\\:\\:".to_string()));
-        assert_eq!(escape("x:/"), Cow::<'static, str>::Owned("x\\:/".to_string()));
-        assert_eq!(escape("x:\\"), Cow::<'static, str>::Owned("x\\:\\\\".to_string()));
+        assert_eq!(
+            escape("x\\"),
+            Cow::<'static, str>::Owned("x\\\\".to_string())
+        );
+        assert_eq!(
+            escape("x  "),
+            Cow::<'static, str>::Owned("x\\ \\ ".to_string())
+        );
+        assert_eq!(
+            escape("x :"),
+            Cow::<'static, str>::Owned("x\\ \\:".to_string())
+        );
+        assert_eq!(
+            escape("x /"),
+            Cow::<'static, str>::Owned("x\\ /".to_string())
+        );
+        assert_eq!(
+            escape("x \\"),
+            Cow::<'static, str>::Owned("x\\ \\\\".to_string())
+        );
+        assert_eq!(
+            escape("x::"),
+            Cow::<'static, str>::Owned("x\\:\\:".to_string())
+        );
+        assert_eq!(
+            escape("x:/"),
+            Cow::<'static, str>::Owned("x\\:/".to_string())
+        );
+        assert_eq!(
+            escape("x:\\"),
+            Cow::<'static, str>::Owned("x\\:\\\\".to_string())
+        );
         assert_eq!(escape("x//"), Cow::Borrowed("x//"));
-        assert_eq!(escape("x/\\"), Cow::<'static, str>::Owned("x/\\\\".to_string()));
+        assert_eq!(
+            escape("x/\\"),
+            Cow::<'static, str>::Owned("x/\\\\".to_string())
+        );
     }
 
     #[test]

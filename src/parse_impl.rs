@@ -1,6 +1,6 @@
-use std::borrow::Cow;
-use logos::{Logos, Span};
 use crate::Depfile;
+use logos::{Logos, Span};
+use std::borrow::Cow;
 
 impl<'a> TryFrom<&'a str> for Depfile<'a> {
     type Error = usize;
@@ -208,7 +208,7 @@ fn add_rule<'a>(
     targets: &mut Vec<Cow<'a, str>>,
     deps: &mut Vec<Cow<'a, str>>,
 ) {
-    while targets.len() > 0 {
+    while !targets.is_empty() {
         if targets.len() == 1 {
             let t = targets.pop().unwrap();
             rules.push((t, std::mem::take(deps)));
@@ -471,6 +471,5 @@ f g: d c",
         // no target name
         let df = crate::parse(":b");
         assert_eq!(df, Err(0));
-
     }
 }
